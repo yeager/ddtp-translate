@@ -52,7 +52,7 @@ web frontend at https://ddtp.debian.org/ddtss/index.cgi/
 2. App logs into DDTSS via HTTP (cookie-based auth, 70-day session)
 3. App POSTs the translation to `/sv/translate/<package>`
 4. Translation enters "for review" state on DDTSS
-5. Other translators review and accept/refuse
+5. Other translators review and accept the text or submit corrections
 6. After sufficient reviews, DDTSS sends it to the DDTP database
 7. DDTP exports translations to Debian mirrors as `Translation-sv.bz2`
 
@@ -60,12 +60,12 @@ web frontend at https://ddtp.debian.org/ddtss/index.cgi/
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
-| `/<lang>/login` | POST | Authenticate (params: `alias`, `password`, `submit`) |
+| `/login` | POST | Authenticate (params: `alias`, `password`, `submit`) |
 | `/<lang>/fetch` | GET | Fetch next package to translate (param: `package`) |
 | `/<lang>/translate/<pkg>` | GET | Get translation form |
 | `/<lang>/translate/<pkg>` | POST | Submit translation (params: `short`, `long`, `submit`) |
 | `/<lang>/forreview/<pkg>` | GET | Get review form |
-| `/<lang>/forreview/<pkg>` | POST | Accept/refuse (params: `accept`/`refuse`) |
+| `/<lang>/forreview/<pkg>` | POST | Accept as-is (`accept`) or with changes (`submit`) |
 | `/<lang>/` | GET | Main page with stats |
 | `/createlogin` | GET/POST | Create new account |
 
@@ -91,8 +91,9 @@ Base URL: `https://ddtp.debian.org/ddtss/index.cgi`
 ## Swedish (sv) Notes
 
 - Swedish requires login to edit (`requirelogin` is set)
-- Current stats: 3 pending translation, 3 pending review, 340 sent
-- 163 active translations out of 68,442 packages (0.2%)
+- The DDTSS team sets the number of required reviewers. Check the current
+  queue status and public DDTP page for each description ID; an accepted
+  review does not itself prove publication.
 - Contact: debian-i18n@lists.debian.org
 
 

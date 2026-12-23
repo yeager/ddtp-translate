@@ -14,7 +14,7 @@ Endpoints used:
     GET  /<lang>/translate/<pkg> — get translation form for a package
     POST /<lang>/translate/<pkg> — submit translation (params: short, long, submit=1)
     GET  /<lang>/forreview/<pkg> — get review form
-    POST /<lang>/forreview/<pkg> — accept/refuse review (params: accept/refuse)
+    POST /<lang>/forreview/<pkg> — accept or change review (params: accept/submit)
     GET  /<lang>/             — main page with stats
 
 Error codes / responses:
@@ -53,15 +53,17 @@ Flow:
 """
 
 import http.cookiejar
+import html
 import re
 import urllib.error
 import urllib.parse
 import urllib.request
 from html.parser import HTMLParser
 from pathlib import Path
+from . import __version__
 
 DDTSS_BASE = "https://ddtp.debian.org/ddtss/index.cgi"
-USER_AGENT = "ddtp-translate/0.7.0 (GTK4; +https://github.com/yeager/ddtp-translate)"
+USER_AGENT = f"ddtp-translate/{__version__} (GTK4; +https://github.com/yeager/ddtp-translate)"
 
 # XDG config for cookie persistence
 _XDG = Path.home() / ".config" / "ddtp-translate"
@@ -135,6 +137,7 @@ class DDTSSClient:
 
     def __init__(self, lang="sv"):
         self.lang = lang
+        self._alias = None
         self._cookie_jar = http.cookiejar.MozillaCookieJar()
         self._cookie_file = _XDG / "ddtss_cookies.txt"
         self._opener = urllib.request.build_opener(
@@ -194,6 +197,10 @@ class DDTSSClient:
 
     def _check_error(self, body):
         """Check response body for known DDTSS error messages."""
+        if re.search(r'<title>DDTSS Error</title>', body, re.I):
+            message = re.search(r'<h1>(.*?)</h1>', body, re.DOTALL)
+            detail = html.unescape(re.sub(r'<[^>]+>', '', message.group(1))).strip() if message else "DDTSS error"
+            raise DDTSSError(detail)
         # Parse for error in <h1> or plain text
         error_patterns = {
             "You must be logged in": DDTSSAuthError,
@@ -238,32 +245,32 @@ class DDTSSClient:
         }
         status, body = self._request(url, data=data, multipart=True)
         self._check_error(body)
+        if status != 200:
+            raise DDTSSAuthError(f"Login failed (HTTP {status})")
+        if not self.is_logged_in(alias):
+            raise DDTSSAuthError(f"Login failed for {alias}")
+        self._save_cookies()
+        return True
 
-        # Successful login redirects to main page or shows logged-in status
-        if any(phrase in body for phrase in (
-            "Logged in as",
-            "logged in",
-            "Pending translation",
-            "Pending review",
-        )):
-            self._save_cookies()
-            return True
-
-        # Check if we got a session cookie (redirect may have happened)
-        for cookie in self._cookie_jar:
-            if cookie.name == "id" and "ddtp.debian.org" in (cookie.domain or ""):
-                self._save_cookies()
-                return True
-
-        raise DDTSSAuthError("Login failed (unexpected response)")
-
-    def is_logged_in(self):
-        """Check if we have a valid session cookie."""
+    def is_logged_in(self, alias=None):
+        """Check the session cookie and, if given, the server account name."""
+        valid_cookie = False
         for cookie in self._cookie_jar:
             if cookie.name == "id" and "ddtp.debian.org" in (cookie.domain or ""):
                 if not cookie.is_expired():
-                    return True
-        return False
+                    valid_cookie = True
+        if not valid_cookie:
+            return False
+        if alias is None:
+            return True
+        status, body = self._request(f"{DDTSS_BASE}/{self.lang}/")
+        if status != 200:
+            return False
+        account = re.search(r'<li>Account:\s*([^<]+)</li>', body)
+        matched = bool(account and account.group(1).strip() == alias)
+        if matched:
+            self._alias = alias
+        return matched
 
     def fetch_package(self, package=None):
         """Fetch a package for translation.
@@ -373,6 +380,8 @@ class DDTSSClient:
             DDTSSLockedError: Package locked by another user.
             DDTSSAuthError: Not logged in.
         """
+        if not self._alias:
+            raise DDTSSAuthError("Translator account has not been verified")
         pkg_quoted = urllib.parse.quote(package)
 
         # Step 1: Fetch the package to ensure translate form is available
@@ -400,16 +409,15 @@ class DDTSSClient:
 
         status, body = self._request(translate_url, data=data, multipart=True)
         self._check_error(body)
-
-        # Check for success confirmation
-        if "submitted" in body.lower():
-            return True
-
-        # If no error was raised and we got HTTP 200, treat as success
-        if status in (200, 301, 302):
-            return True
-
-        raise DDTSSError(f"Unexpected response after submit (HTTP {status})")
+        if status != 200:
+            raise DDTSSError(f"Unexpected response after submit (HTTP {status})")
+        saved = self.get_review_page(package)
+        def paragraphs(text):
+            return [re.sub(r"\s+", " ", part).strip()
+                    for part in re.split(r"(?m)^\s*\.\s*$", text.strip())]
+        if saved["short_trans"] != short or paragraphs(saved["long_trans"]) != paragraphs(long):
+            raise DDTSSError(f"Saved translation differs for {package}")
+        return True
 
     def get_pending_reviews(self):
         """Get list of packages pending review.
@@ -464,6 +472,8 @@ class DDTSSClient:
         url = f"{DDTSS_BASE}/{self.lang}/forreview/{urllib.parse.quote(package)}"
         status, body = self._request(url)
         self._check_error(body)
+        if status != 200 or 'name="short"' not in body or 'name="long"' not in body:
+            raise DDTSSNotFoundError(f"Review form unavailable for {package}")
 
         parser = _FormParser()
         parser.feed(body)
@@ -480,15 +490,14 @@ class DDTSSClient:
         }
 
         # Extract original short description
-        orig_short_m = re.search(r'Untranslated:\s*<tt>(.*?)</tt>', body)
+        orig_short_m = re.search(r'Untranslated:.*?<tt>(.*?)</tt>', body, re.DOTALL)
         if orig_short_m:
-            from html import unescape
-            result["short_orig"] = unescape(orig_short_m.group(1).strip())
+            result["short_orig"] = html.unescape(re.sub(r'<[^>]+>', '', orig_short_m.group(1))).strip()
 
         # Extract original long description from <pre> in untranslated
-        orig_long_m = re.search(r'Untranslated:.*?<pre>(.*?)</pre>', body, re.DOTALL)
+        orig_long_m = re.search(r'<pre\s+id="ddtss-english-long"[^>]*>(.*?)</pre>', body, re.DOTALL)
         if orig_long_m:
-            result["long_orig"] = orig_long_m.group(1).strip()
+            result["long_orig"] = html.unescape(orig_long_m.group(1)).strip()
 
         # Extract owner
         owner_m = re.search(r'the owner is:\s*<b>(.*?)</b>', body)
@@ -517,6 +526,13 @@ class DDTSSClient:
             True on success.
         """
         url = f"{DDTSS_BASE}/{self.lang}/forreview/{urllib.parse.quote(package)}"
+        if not self._alias:
+            raise DDTSSAuthError("Reviewer account has not been verified")
+        if action == "accept":
+            _, before = self._request(url)
+            self._check_error(before)
+            if re.search(rf'reviewed by {re.escape(self._alias)}\b', before, re.I):
+                raise DDTSSValidationError(f"{self._alias} has already reviewed {package}")
         data = {"_charset_": "UTF-8", "comment": comment}
 
         if action == "accept":
@@ -532,6 +548,14 @@ class DDTSSClient:
 
         status, body = self._request(url, data=data, multipart=True)
         self._check_error(body)
+        if status != 200:
+            raise DDTSSError(f"Review failed (HTTP {status})")
+        if action == "accept":
+            _, after = self._request(url)
+            if not re.search(rf'reviewed by {re.escape(self._alias)}\b', after, re.I):
+                pending = self.get_package_statuses()["pending_review"]
+                if any(item["package"] == package for item in pending):
+                    raise DDTSSError(f"Review was not recorded for {package}")
         return True
 
     def abandon(self, package):
@@ -623,6 +647,8 @@ class DDTSSClient:
 
         Returns:
             dict with keys: pending_translation, pending_review, sent
+            "sent" is the number in the recent translations list, not a
+            lifetime total.
         """
         url = f"{DDTSS_BASE}/{self.lang}/"
         status, body = self._request(url)
@@ -633,14 +659,13 @@ class DDTSSClient:
             "sent": 0,
         }
 
-        # Parse stats table from main page
-        m = re.search(
-            r"Pending translation.*?(\d+).*?Pending review.*?(\d+).*?Sent.*?(\d+)",
-            body, re.DOTALL
-        )
-        if m:
-            stats["pending_translation"] = int(m.group(1))
-            stats["pending_review"] = int(m.group(2))
-            stats["sent"] = int(m.group(3))
+        # Match only the current heading text. An unbounded search across the
+        # whole queue becomes extremely slow when the old "Sent" label is absent.
+        for label, key in (("Pending translation", "pending_translation"),
+                           ("Pending review", "pending_review"),
+                           ("Recently translated", "sent")):
+            m = re.search(rf'<h2>\s*{label}\s*\((\d+)\)', body)
+            if m:
+                stats[key] = int(m.group(1))
 
         return stats

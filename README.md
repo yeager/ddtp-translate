@@ -1,4 +1,4 @@
-# DDTP Translate [![Version](https://img.shields.io/badge/version-0.14.4-blue.svg)](https://github.com/yeager/ddtp-translate)
+# DDTP Translate [![Version](https://img.shields.io/badge/version-0.14.5-blue.svg)](https://github.com/yeager/ddtp-translate)
 
 ## Screenshot
 
@@ -37,7 +37,16 @@ pipx install --system-site-packages ddtp-translate
 ### APT Repository (Debian/Ubuntu)
 
 ```bash
-echo "deb https://yeager.github.io/debian-repo stable main" | sudo tee /etc/apt/sources.list.d/yeager-l10n.list
+curl -fsSL https://yeager.github.io/debian-repo/yeager-repo-key.asc -o /tmp/yeager-repo-key.asc
+gpg --show-keys --with-fingerprint /tmp/yeager-repo-key.asc
+```
+
+Confirm that the displayed key fingerprint is
+`C7982569D1DCC5468A072D94D7B45ED27B9EBB63`, then install the source:
+
+```bash
+sudo install -m 0644 /tmp/yeager-repo-key.asc /usr/share/keyrings/yeager-repo.asc
+echo "deb [signed-by=/usr/share/keyrings/yeager-repo.asc] https://yeager.github.io/debian-repo stable main" | sudo tee /etc/apt/sources.list.d/yeager-l10n.list
 sudo apt update
 sudo apt install ddtp-translate
 ```

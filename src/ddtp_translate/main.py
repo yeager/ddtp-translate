@@ -934,10 +934,6 @@ class MainWindow(Adw.ApplicationWindow):
         self._review_accept_btn.add_css_class("suggested-action")
         self._review_accept_btn.connect("clicked", self._on_review_accept)
         review_action_box.append(self._review_accept_btn)
-        self._review_reject_btn = Gtk.Button(label=_("Reject"))
-        self._review_reject_btn.add_css_class("destructive-action")
-        self._review_reject_btn.connect("clicked", self._on_review_reject)
-        review_action_box.append(self._review_reject_btn)
         self._review_detail_box.append(review_action_box)
 
         review_page.append(self._review_detail_box)
@@ -1206,7 +1202,7 @@ class MainWindow(Adw.ApplicationWindow):
         def do_fetch():
             try:
                 client = DDTSSClient(lang=lang)
-                if not client.is_logged_in():
+                if not client.is_logged_in(settings.get("ddtss_alias", "")):
                     client.login(settings["ddtss_alias"], settings.get("ddtss_password", ""))
                 self._ddtss_logged_in = True
                 statuses = client.get_package_statuses()
@@ -1271,7 +1267,7 @@ class MainWindow(Adw.ApplicationWindow):
         def do_fetch():
             try:
                 client = DDTSSClient(lang=lang)
-                if not client.is_logged_in():
+                if not client.is_logged_in(settings.get("ddtss_alias", "")):
                     client.login(settings["ddtss_alias"], settings.get("ddtss_password", ""))
                 status = self._pkg_ddtss_status.get(package, "none")
                 if status in ("pending", "reviewed_comment", "reviewed_ok"):
@@ -1545,7 +1541,7 @@ class MainWindow(Adw.ApplicationWindow):
         def do_send():
             try:
                 client = DDTSSClient(lang=lang)
-                if not client.is_logged_in():
+                if not client.is_logged_in(settings.get("ddtss_alias", "")):
                     client.login(settings["ddtss_alias"], settings.get("ddtss_password", ""))
                 client.submit_translation(pkg["package"], short, long_text)
                 self._ddtss_logged_in = True
@@ -1961,7 +1957,7 @@ class MainWindow(Adw.ApplicationWindow):
             settings = load_settings()
             lang = settings.get("language", "sv")
             client = DDTSSClient(lang=lang)
-            if not client.is_logged_in():
+            if not client.is_logged_in(settings.get("ddtss_alias", "")):
                 client.login(settings["ddtss_alias"], settings.get("ddtss_password", ""))
             reviews = client.get_pending_reviews()
             GLib.idle_add(self._on_reviews_loaded, reviews)
@@ -2028,7 +2024,7 @@ class MainWindow(Adw.ApplicationWindow):
             settings = load_settings()
             lang = settings.get("language", "sv")
             client = DDTSSClient(lang=lang)
-            if not client.is_logged_in():
+            if not client.is_logged_in(settings.get("ddtss_alias", "")):
                 client.login(settings["ddtss_alias"], settings.get("ddtss_password", ""))
             data = client.get_review_page(package)
             GLib.idle_add(self._show_review_detail, data)
@@ -2036,9 +2032,11 @@ class MainWindow(Adw.ApplicationWindow):
             GLib.idle_add(self.status_label.set_text, _("Error: %s") % str(e))
 
     def _show_review_detail(self, data, lang=None, settings=None):
-        orig = data.get("original", "")
-        trans_short = data.get("short", "")
-        trans_long = data.get("long", "")
+        orig_short = data.get("short_orig", "")
+        orig_long = data.get("long_orig", "")
+        orig = orig_short + "\n" + orig_long if orig_short else orig_long
+        trans_short = data.get("short_trans", "")
+        trans_long = data.get("long_trans", "")
         self._review_orig_view.get_buffer().set_text(orig)
         self._review_trans_view.get_buffer().set_text(
             trans_short + "\n" + trans_long if trans_short else trans_long
@@ -2052,19 +2050,12 @@ class MainWindow(Adw.ApplicationWindow):
         threading.Thread(target=self._do_review_action,
                         args=(self._current_review_pkg, "accept"), daemon=True).start()
 
-    def _on_review_reject(self, *_args):
-        if not self._current_review_pkg:
-            return
-        self.status_label.set_text(_("Rejecting %s…") % self._current_review_pkg)
-        threading.Thread(target=self._do_review_action,
-                        args=(self._current_review_pkg, "reject"), daemon=True).start()
-
     def _do_review_action(self, package, action):
         try:
             settings = load_settings()
             lang = settings.get("language", "sv")
             client = DDTSSClient(lang=lang)
-            if not client.is_logged_in():
+            if not client.is_logged_in(settings.get("ddtss_alias", "")):
                 client.login(settings["ddtss_alias"], settings.get("ddtss_password", ""))
             client.submit_review(package, action=action)
             self._session_reviews += 1
@@ -2128,7 +2119,7 @@ class MainWindow(Adw.ApplicationWindow):
             try:
                 lang = self._current_lang()
                 client = DDTSSClient(lang=lang)
-                if not client.is_logged_in():
+                if not client.is_logged_in(settings.get("ddtss_alias", "")):
                     client.login(settings["ddtss_alias"], settings.get("ddtss_password", ""))
                 self._ddtss_logged_in = True
                 reviews = client.get_pending_reviews()
@@ -2161,13 +2152,6 @@ class MainWindow(Adw.ApplicationWindow):
 
         main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         header = Adw.HeaderBar()
-
-        if pending:
-            accept_all_btn = Gtk.Button(label=_("Accept All ({n})").format(n=len(pending)))
-            accept_all_btn.add_css_class("suggested-action")
-            accept_all_btn.connect("clicked", lambda b: self._on_accept_all_reviews(
-                pending, lang, settings, dialog))
-            header.pack_end(accept_all_btn)
 
         main_box.append(header)
 
@@ -2265,7 +2249,7 @@ class MainWindow(Adw.ApplicationWindow):
             for r in pending:
                 try:
                     client = DDTSSClient(lang=lang)
-                    if not client.is_logged_in():
+                    if not client.is_logged_in(settings.get("ddtss_alias", "")):
                         client.login(settings["ddtss_alias"], settings.get("ddtss_password", ""))
                     data = client.get_review_page(r["package"])
                     client.submit_review(
@@ -2286,7 +2270,7 @@ class MainWindow(Adw.ApplicationWindow):
         def fetch():
             try:
                 client = DDTSSClient(lang=lang)
-                if not client.is_logged_in():
+                if not client.is_logged_in(settings.get("ddtss_alias", "")):
                     client.login(settings["ddtss_alias"], settings.get("ddtss_password", ""))
                 data = client.get_review_page(package)
                 GLib.idle_add(self._show_review_detail, data, lang, settings)
@@ -2586,10 +2570,14 @@ class MainWindow(Adw.ApplicationWindow):
         settings = load_settings()
         lang = self._current_lang()
 
-        ready = [q for q in self._queue if q.status == QueueItem.STATUS_READY]
+        ready = [q for q in self._queue if q.status == QueueItem.STATUS_READY][:500]
         total = len(ready)
         sent = 0
         errors = 0
+        try:
+            send_delay = max(10.0, float(settings.get("send_delay", 30)))
+        except (TypeError, ValueError):
+            send_delay = 30.0
 
         for i, item in enumerate(ready):
             if self._batch_cancel:
@@ -2606,7 +2594,7 @@ class MainWindow(Adw.ApplicationWindow):
 
             try:
                 client = DDTSSClient(lang=lang)
-                if not client.is_logged_in():
+                if not client.is_logged_in(settings.get("ddtss_alias", "")):
                     client.login(settings.get("ddtss_alias", ""), settings.get("ddtss_password", ""))
                 client.submit_translation(item.package, item.short, item.long_text)
                 self._ddtss_logged_in = True
@@ -2627,6 +2615,8 @@ class MainWindow(Adw.ApplicationWindow):
             _log_event(f"Batch: {item.package} -> {item.status}")
             GLib.idle_add(self._update_queue_badge)
             GLib.idle_add(self._batch_progress.set_fraction, (i + 1) / total)
+            if i + 1 < total and not self._batch_cancel:
+                time.sleep(send_delay)
 
         _save_queue(self._queue)
 

@@ -91,5 +91,9 @@ def save_settings(settings):
         if key.startswith("smtp_") or key in ("from_email", "from_name", "submit_method"):
             del to_save[key]
 
-    with open(path, "w", encoding="utf-8") as f:
+    # The keyring may be unavailable, in which case this file contains the
+    # DDTSS password. Restrict access even when updating an older file.
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.fchmod(fd, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(to_save, f, indent=2, ensure_ascii=False)

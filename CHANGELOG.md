@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.14.5 (2026-12-23)
+
+### Fixed
+- Parse current DDTSS review text and queue statistics without freezing on large queues.
+- Verify the active DDTSS account, saved submissions, and accepted reviews.
+- Remove unsupported reject and unreviewed bulk-accept actions.
+- Limit batches to 500 and wait at least ten seconds between submissions.
+- Restrict the settings file to the current user when keyring storage is unavailable.
+
+
 ## 0.14.3 (2026-09-21)
 
 ### Changed
