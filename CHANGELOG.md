@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.7 (2026-12-23)
+
+### Fixed
+- Recognize an increased review count when a former translation owner reviews
+  a corrected description. DDTSS records that vote without marking it as
+  "reviewed by you" in the queue.
+
 ## 0.14.6 (2026-12-23)
 
 ### Fixed

@@ -81,6 +81,16 @@ class DDTSSClientTests(unittest.TestCase):
              patch.object(self.client, "get_package_statuses", side_effect=[before, after]):
             self.assertTrue(self.client.submit_review("apt", action="accept"))
 
+    def test_accept_recognizes_count_increase_for_former_owner(self):
+        self.client._alias = "yeager"
+        before = {"pending_review": [{"package": "apt", "note": "needs review, had 1",
+                                       "reviewed_by_you": False}]}
+        after = {"pending_review": [{"package": "apt", "note": "reviewed, had 2",
+                                      "reviewed_by_you": False}]}
+        with patch.object(self.client, "_request", return_value=(200, "reviewed by yeager")), \
+             patch.object(self.client, "get_package_statuses", side_effect=[before, after]):
+            self.assertTrue(self.client.submit_review("apt", action="accept"))
+
     def test_submit_checks_saved_translation(self):
         self.client._alias = "yeager"
         requests = [(200, "Fetched"), (200, "<textarea name=\"long\"></textarea>"),

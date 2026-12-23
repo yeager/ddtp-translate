@@ -1,3 +1,9 @@
+ddtp-translate (0.14.7-1) unstable; urgency=medium
+
+  * Recognize former-owner reviews by the increased DDTSS review count.
+
+ -- Daniel Nylander <daniel@danielnylander.se>  Wed, 23 Dec 2026 10:00:00 +0100
+
 ddtp-translate (0.14.6-1) unstable; urgency=medium
 
   * Check the current review state after translation changes.

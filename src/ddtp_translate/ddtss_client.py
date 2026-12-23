@@ -535,6 +535,7 @@ class DDTSSClient:
                 raise DDTSSNotFoundError(f"{package} is no longer pending review")
             if current["reviewed_by_you"]:
                 raise DDTSSValidationError(f"{self._alias} has already reviewed {package}")
+            previous_reviews = re.search(r"\bhad (\d+)\b", current.get("note", ""))
         data = {"_charset_": "UTF-8", "comment": comment}
 
         if action == "accept":
@@ -556,7 +557,13 @@ class DDTSSClient:
             pending = self.get_package_statuses()["pending_review"]
             current = next((item for item in pending if item["package"] == package), None)
             if current is not None and not current["reviewed_by_you"]:
-                raise DDTSSError(f"Review was not recorded for {package}")
+                new_reviews = re.search(r"\bhad (\d+)\b", current.get("note", ""))
+                count_advanced = (
+                    previous_reviews is not None and new_reviews is not None
+                    and int(new_reviews.group(1)) > int(previous_reviews.group(1))
+                )
+                if not count_advanced:
+                    raise DDTSSError(f"Review was not recorded for {package}")
         return True
 
     def abandon(self, package):
