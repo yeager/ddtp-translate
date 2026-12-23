@@ -529,9 +529,11 @@ class DDTSSClient:
         if not self._alias:
             raise DDTSSAuthError("Reviewer account has not been verified")
         if action == "accept":
-            _, before = self._request(url)
-            self._check_error(before)
-            if re.search(rf'reviewed by {re.escape(self._alias)}\b', before, re.I):
+            pending = self.get_package_statuses()["pending_review"]
+            current = next((item for item in pending if item["package"] == package), None)
+            if current is None:
+                raise DDTSSNotFoundError(f"{package} is no longer pending review")
+            if current["reviewed_by_you"]:
                 raise DDTSSValidationError(f"{self._alias} has already reviewed {package}")
         data = {"_charset_": "UTF-8", "comment": comment}
 
@@ -551,11 +553,10 @@ class DDTSSClient:
         if status != 200:
             raise DDTSSError(f"Review failed (HTTP {status})")
         if action == "accept":
-            _, after = self._request(url)
-            if not re.search(rf'reviewed by {re.escape(self._alias)}\b', after, re.I):
-                pending = self.get_package_statuses()["pending_review"]
-                if any(item["package"] == package for item in pending):
-                    raise DDTSSError(f"Review was not recorded for {package}")
+            pending = self.get_package_statuses()["pending_review"]
+            current = next((item for item in pending if item["package"] == package), None)
+            if current is not None and not current["reviewed_by_you"]:
+                raise DDTSSError(f"Review was not recorded for {package}")
         return True
 
     def abandon(self, package):

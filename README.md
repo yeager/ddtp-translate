@@ -1,4 +1,4 @@
-# DDTP Translate [![Version](https://img.shields.io/badge/version-0.14.5-blue.svg)](https://github.com/yeager/ddtp-translate)
+# DDTP Translate [![Version](https://img.shields.io/badge/version-0.14.6-blue.svg)](https://github.com/yeager/ddtp-translate)
 
 ## Screenshot
 

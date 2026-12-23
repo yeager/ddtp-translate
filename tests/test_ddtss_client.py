@@ -58,25 +58,28 @@ class DDTSSClientTests(unittest.TestCase):
             with self.assertRaises(DDTSSNotFoundError):
                 self.client.get_review_page("apt")
 
-    def test_accept_requires_server_log_confirmation(self):
+    def test_accept_requires_current_queue_confirmation(self):
         self.client._alias = "malin"
-        with patch.object(self.client, "_request", side_effect=[
-            (200, "Log: <pre>submitted by yeager</pre>"),
-            (200, "<html>OK</html>"),
-            (200, "Log: <pre>submitted by yeager</pre>"),
-        ]), patch.object(self.client, "get_package_statuses", return_value={
-            "pending_review": [{"package": "apt"}],
-        }):
+        queue = {"pending_review": [{"package": "apt", "reviewed_by_you": False}]}
+        with patch.object(self.client, "_request", return_value=(200, "<html>OK</html>")), \
+             patch.object(self.client, "get_package_statuses", return_value=queue):
             with self.assertRaises(DDTSSError):
                 self.client.submit_review("apt", action="accept")
 
     def test_accept_rejects_repeat_review(self):
         self.client._alias = "malin"
-        with patch.object(self.client, "_request", return_value=(
-            200, "Log: <pre>reviewed by malin</pre>"
-        )):
+        queue = {"pending_review": [{"package": "apt", "reviewed_by_you": True}]}
+        with patch.object(self.client, "get_package_statuses", return_value=queue):
             with self.assertRaises(DDTSSValidationError):
                 self.client.submit_review("apt", action="accept")
+
+    def test_accept_allows_new_revision_despite_old_log_entry(self):
+        self.client._alias = "malin"
+        before = {"pending_review": [{"package": "apt", "reviewed_by_you": False}]}
+        after = {"pending_review": [{"package": "apt", "reviewed_by_you": True}]}
+        with patch.object(self.client, "_request", return_value=(200, "reviewed by malin")), \
+             patch.object(self.client, "get_package_statuses", side_effect=[before, after]):
+            self.assertTrue(self.client.submit_review("apt", action="accept"))
 
     def test_submit_checks_saved_translation(self):
         self.client._alias = "yeager"

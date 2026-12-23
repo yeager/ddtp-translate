@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.6 (2026-12-23)
+
+### Fixed
+- Check current DDTSS queue state when accepting a revised translation, so
+  historical review log entries do not block a new review or falsely confirm it.
+
+
 ## 0.14.5 (2026-12-23)
 
 ### Fixed
